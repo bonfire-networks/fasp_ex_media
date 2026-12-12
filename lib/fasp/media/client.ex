@@ -40,7 +40,7 @@ defmodule Fasp.Media.Client do
   @doc """
   Sends `POST /rms/v0/media/batch` to have the provider store the media at `urls`, which belong to the public ActivityPub object `activitypub_id`.
 
-  Returns `{:ok, [%{url: url, id: id}]}`, the media list of the 202 answer.
+  Returns `{:ok, [%{url: url, id: id}]}`, the media list of the 202 answer. The `id` is always a string: an integer one (what rms_fasp sends) is read as its string, with a warning logged. An `id` of another type is returned as sent.
   """
   def store(%Peer{} = peer, activitypub_id, urls) when is_binary(activitypub_id) and is_list(urls) do
     body = %{
@@ -51,7 +51,7 @@ defmodule Fasp.Media.Client do
     }
 
     case fetch(peer, :post, "/rms/v0/media/batch", body, 202) do
-      {:ok, %{"media" => media}} when is_list(media) -> {:ok, Enum.map(media, &parse_stored/1)}
+      {:ok, %{"media" => media}} when is_list(media) -> {:ok, Enum.map(media, &parse_stored(peer, &1))}
       {:ok, _} -> {:error, :invalid_response}
       {:error, _} = error -> error
     end
@@ -117,12 +117,22 @@ defmodule Fasp.Media.Client do
     %{type: type}
   end
 
-  defp parse_stored(%{"url" => url, "id" => id}), do: %{url: url, id: id}
+  defp parse_stored(peer, %{"url" => url, "id" => id}), do: %{url: url, id: read_id(peer, id)}
+
+  defp read_id(_peer, id) when is_binary(id), do: id
+
+  # TODO: remove once rms_fasp sends the id as a string, as the spec's examples do
+  defp read_id(peer, id) when is_integer(id) do
+    Logger.warning("RMS provider #{peer.base_url} sent the media `id` as an integer, not a string as in the spec")
+    Integer.to_string(id)
+  end
+
+  defp read_id(_peer, id), do: id
 
   # TODO: read `reason.code` as an atom for the known codes (unknown ones kept as strings, as for `status`), and `metadata` with atom keys
   defp parse_media(peer, body) do
     %{
-      id: body["id"],
+      id: read_id(peer, body["id"]),
       activitypub_id: activitypub_id(peer, body),
       original_url: original_url(peer, body),
       status: parse_status(body["status"])

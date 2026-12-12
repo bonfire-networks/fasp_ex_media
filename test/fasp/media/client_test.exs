@@ -225,6 +225,27 @@ defmodule Fasp.Media.ClientTest do
       assert log == ""
     end
 
+    test "reads an integer id as its string, and logs a warning naming the key and the provider", %{
+      peer: peer,
+      fasp_key: key
+    } do
+      respond(key, 202, %{
+        "media" => [
+          %{"url" => Enum.at(@urls, 0), "id" => 7},
+          %{"url" => Enum.at(@urls, 1), "id" => 8}
+        ]
+      })
+
+      log =
+        capture_log(fn ->
+          assert {:ok, [%{id: "7"}, %{id: "8"}]} = Client.store(peer, @ap_id, @urls)
+        end)
+
+      assert log =~ ~s(id)
+      assert log =~ "integer"
+      assert log =~ @base
+    end
+
     test "a 422 is an error", %{peer: peer, fasp_key: key} do
       respond(key, 422, %{})
       assert {:error, {:unexpected_status, 422}} = Client.store(peer, @ap_id, @urls)
@@ -367,6 +388,32 @@ defmodule Fasp.Media.ClientTest do
       assert log =~ "activityPub.id"
       assert log =~ "originalURL"
       assert log =~ @base
+    end
+
+    test "reads an integer id as its string, and logs a warning naming the key and the provider", %{
+      peer: peer,
+      fasp_key: key
+    } do
+      respond(key, 200, Map.put(spec_media_ok(), "id", 7))
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{id: "7"}} = Client.media(peer, "7")
+        end)
+
+      assert log =~ "integer"
+      assert log =~ @base
+    end
+
+    test "a string id logs no warning", %{peer: peer, fasp_key: key} do
+      respond(key, 200, spec_media_ok())
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{id: @id}} = Client.media(peer, @id)
+        end)
+
+      refute log =~ "integer"
     end
 
     test "an older-key rejected media reads as the spec's", %{peer: peer, fasp_key: key} do
