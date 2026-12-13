@@ -41,6 +41,8 @@ defmodule Fasp.Media.Client do
   Sends `POST /rms/v0/media/batch` to have the provider store the media at `urls`, which belong to the public ActivityPub object `activitypub_id`.
 
   Returns `{:ok, [%{url: url, id: id}]}`, the media list of the 202 answer. The `id` is always a string: an integer one (what rms_fasp sends) is read as its string, with a warning logged. An `id` of another type is returned as sent.
+
+  `:ok` means the provider accepted the request, not that it stored anything: it fetches the object, checks it is public and downloads the files afterwards. The outcome comes from `media/2` (`status` `:ok` or `:rejected` with a reason), or from the provider's webhooks. The `url` returned is the one sent, not where the provider serves the file.
   """
   def store(%Peer{} = peer, activitypub_id, urls) when is_binary(activitypub_id) and is_list(urls) do
     body = %{
@@ -60,7 +62,7 @@ defmodule Fasp.Media.Client do
   @doc """
   Sends `GET /rms/v0/media/:id`.
 
-  Returns `{:ok, media}` with `id`, `activitypub_id`, `original_url` and `status`, which is `:enqueued`, `:processing`, `:rejected` or `:ok`, or the string the provider sent when it is another value. A rejected media has `reason: %{code: code, message: message}`, an `:ok` one has `content_type`, `content_length`, `content_digest`, `metadata` (as sent), `extension` and `representations` (each `%{type: type}` plus `value` and `content_types` when sent). A key the provider did not send is not in the map.
+  Returns `{:ok, media}` (`:ok` means the lookup worked; the media's outcome is its `status`) with `id`, `activitypub_id`, `original_url` and `status`, which is `:enqueued`, `:processing`, `:rejected` or `:ok`, or the string the provider sent when it is another value. A rejected media has `reason: %{code: code, message: message}`, an `:ok` one has `content_type`, `content_length`, `content_digest`, `metadata` (as sent), `extension` and `representations` (each `%{type: type}` plus `value` and `content_types` when sent). A key the provider did not send is not in the map.
   """
   def media(%Peer{} = peer, id) when is_binary(id) do
     with {:ok, %{} = body} <- fetch(peer, :get, "/rms/v0/media/" <> URI.encode(id, &URI.char_unreserved?/1), nil, 200) do
