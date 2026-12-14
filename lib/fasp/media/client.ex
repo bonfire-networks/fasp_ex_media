@@ -87,6 +87,23 @@ defmodule Fasp.Media.Client do
     end
   end
 
+  @doc """
+  Reads the JSON body of a webhook the provider sent us (`POST /fasp/rms/v0/hooks/create`, `reject` or `delete`), already decoded, into `{:ok, hook, media}`.
+
+  `hook` is the atom `:create`, `:reject` or `:delete`, read from the body's `"hook"` (not from the path, which rms_fasp gets wrong for `create`); another value is kept as the string sent, as `status` is. `media` is read as `media/2` reads an answer (the same keys, the same warnings for the older ones), with `activityPubId` also read as an older key of `activitypubId`. A `delete` hook's `status` is not one of the media's (`"deleted"` in the spec's example), so it is kept as the string sent.
+
+  Returns `{:error, :invalid_response}` for a body that is not a map with a `"hook"` string and a `"data"` map. Limits: it does not check that the provider may send the hook, nor that `status` fits the hook.
+  """
+  def parse_hook(%Peer{} = peer, %{"hook" => hook, "data" => %{} = data}) when is_binary(hook),
+    do: {:ok, parse_hook_name(hook), parse_media(peer, data)}
+
+  def parse_hook(%Peer{}, _body), do: {:error, :invalid_response}
+
+  defp parse_hook_name("create"), do: :create
+  defp parse_hook_name("reject"), do: :reject
+  defp parse_hook_name("delete"), do: :delete
+  defp parse_hook_name(other), do: other
+
   defp delete_reason(reason, text, label) do
     quoted = ~s("#{text |> String.replace("\\", "\\\\") |> String.replace(~s("), ~s(\\"))}")
     Enum.join([reason, quoted] ++ List.wrap(label), " ")
@@ -149,6 +166,12 @@ defmodule Fasp.Media.Client do
   end
 
   defp activitypub_id(_peer, %{"activitypubId" => id}), do: id
+
+  # TODO: remove once rms_fasp's hooks match the spec (`activitypubId`)
+  defp activitypub_id(peer, %{"activityPubId" => id}) do
+    warn_older_key(peer, "activityPubId")
+    id
+  end
 
   # TODO: remove once rms_fasp matches the spec (`activitypubId`)
   defp activitypub_id(peer, %{"activityPub" => %{"id" => id}}) do

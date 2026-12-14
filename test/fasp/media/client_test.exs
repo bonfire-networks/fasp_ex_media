@@ -459,6 +459,79 @@ defmodule Fasp.Media.ClientTest do
     end
   end
 
+  describe "parse_hook/2" do
+    test "reads the spec's create example", %{peer: peer} do
+      body = %{"hook" => "create", "data" => spec_media_ok()}
+
+      log = capture_log(fn -> assert {:ok, :create, ok_parsed()} == Client.parse_hook(peer, body) end)
+      assert log == ""
+    end
+
+    test "reads the spec's reject example", %{peer: peer} do
+      body = %{
+        "hook" => "reject",
+        "data" =>
+          spec_media(%{"status" => "rejected", "reason" => %{"code" => "private", "message" => "Private object"}})
+      }
+
+      assert {:ok, :reject,
+              %{
+                id: @id,
+                activitypub_id: @ap_id,
+                original_url: @original_url,
+                status: :rejected,
+                reason: %{code: "private", message: "Private object"}
+              }} = Client.parse_hook(peer, body)
+    end
+
+    test "reads rms_fasp's keys (activityPubId, originalURL, an integer id), and logs a warning naming each key and the provider",
+         %{peer: peer} do
+      body = %{
+        "hook" => "reject",
+        "data" => %{
+          "id" => 7,
+          "activityPubId" => @ap_id,
+          "originalURL" => @original_url,
+          "status" => "rejected",
+          "reason" => %{"code" => "private", "message" => "Private object"}
+        }
+      }
+
+      log =
+        capture_log(fn ->
+          assert {:ok, :reject, %{id: "7", activitypub_id: @ap_id, original_url: @original_url, status: :rejected}} =
+                   Client.parse_hook(peer, body)
+        end)
+
+      assert log =~ "activityPubId"
+      assert log =~ "originalURL"
+      assert log =~ "integer"
+      assert log =~ @base
+    end
+
+    test "reads the delete example, whose status is not one of the media's", %{peer: peer} do
+      body = %{
+        "hook" => "delete",
+        "data" =>
+          spec_media(%{"status" => "deleted", "reason" => %{"code" => "deleted", "message" => "Deleted from origin"}})
+      }
+
+      assert {:ok, :delete, %{id: @id, status: "deleted", reason: %{code: "deleted"}}} = Client.parse_hook(peer, body)
+    end
+
+    test "an unknown hook is kept as the string sent", %{peer: peer} do
+      body = %{"hook" => "archive", "data" => spec_media(%{"status" => "ok"})}
+      assert {:ok, "archive", %{id: @id}} = Client.parse_hook(peer, body)
+    end
+
+    test "a body with no hook, or no data, is an error", %{peer: peer} do
+      assert {:error, :invalid_response} = Client.parse_hook(peer, %{"data" => spec_media(%{})})
+      assert {:error, :invalid_response} = Client.parse_hook(peer, %{"hook" => "create"})
+      assert {:error, :invalid_response} = Client.parse_hook(peer, %{"hook" => "create", "data" => "x"})
+      assert {:error, :invalid_response} = Client.parse_hook(peer, "x")
+    end
+  end
+
   defp ok_parsed do
     %{
       id: @id,

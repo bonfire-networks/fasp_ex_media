@@ -41,13 +41,13 @@ defmodule Fasp.Media.PublicUrlTest do
     assert String.ends_with?(rest, ".png")
   end
 
-  test "the signature covers the URL without the base path, the signature and the extension" do
+  test "the signature covers the URL up to the signature, with the base path" do
     peer = peer("https://fasp.example.com/fasp")
     url = PublicUrl.build(peer, "ns1", "abc", "png")
 
-    assert verifies?(peer, url, "https://fasp.example.com/rms/v0/p/ns1/abc")
-    refute verifies?(peer, url, "https://fasp.example.com/fasp/rms/v0/p/ns1/abc")
-    refute verifies?(peer, url, "https://fasp.example.com/rms/v0/p/ns1/other")
+    assert verifies?(peer, url, "https://fasp.example.com/fasp/rms/v0/p/ns1/abc")
+    refute verifies?(peer, url, "https://fasp.example.com/rms/v0/p/ns1/abc")
+    refute verifies?(peer, url, "https://fasp.example.com/fasp/rms/v0/p/ns1/other")
   end
 
   test "another extension of the same media has the same signature" do
@@ -69,7 +69,7 @@ defmodule Fasp.Media.PublicUrlTest do
     url = PublicUrl.build(peer, "ns1", "abc", "png")
 
     assert String.starts_with?(url, "https://fasp.example.com:8443/fasp/rms/v0/p/ns1/abc/")
-    assert verifies?(peer, url, "https://fasp.example.com:8443/rms/v0/p/ns1/abc")
+    assert verifies?(peer, url, "https://fasp.example.com:8443/fasp/rms/v0/p/ns1/abc")
   end
 
   test "http stays http" do
@@ -77,7 +77,7 @@ defmodule Fasp.Media.PublicUrlTest do
     url = PublicUrl.build(peer, "ns1", "abc", "png")
 
     assert String.starts_with?(url, "http://localhost:3000/fasp/rms/v0/p/ns1/abc/")
-    assert verifies?(peer, url, "http://localhost:3000/rms/v0/p/ns1/abc")
+    assert verifies?(peer, url, "http://localhost:3000/fasp/rms/v0/p/ns1/abc")
   end
 
   test "an id with a character to encode is encoded in the URL" do
@@ -86,7 +86,7 @@ defmodule Fasp.Media.PublicUrlTest do
 
     assert String.starts_with?(url, "https://fasp.example.com/fasp/rms/v0/p/ns1/a%20b%2Fc/")
     refute url =~ "a b"
-    # the provider reads the decoded id from the path, so the signed string holds the id as it is
-    assert verifies?(peer, url, "https://fasp.example.com/rms/v0/p/ns1/a b/c")
+    # the provider verifies the request URL as it receives it, so the signed string holds the id encoded
+    assert verifies?(peer, url, "https://fasp.example.com/fasp/rms/v0/p/ns1/a%20b%2Fc")
   end
 end
