@@ -94,13 +94,13 @@ defmodule Fasp.Media.ClientTest do
     }
   end
 
-  # media_controller.rb: `shared_response_base` merged with `response_object_success` or `response_object_rejected`
+  # storage_request.rb: `shared_response_base` merged with `response_object_success` or `response_object_rejected`
   defp rms_fasp_media(extra) do
     Map.merge(
       %{
         "id" => @id,
-        "activityPub" => %{"id" => @ap_id},
-        "originalURL" => @original_url
+        "activitypubId" => @ap_id,
+        "originalUrl" => @original_url
       },
       extra
     )
@@ -220,8 +220,8 @@ defmodule Fasp.Media.ClientTest do
       body = Jason.decode!(env.body)
       assert body["activitypubId"] == @ap_id
       assert body["urls"] == @urls
-      # rms_fasp reads this key
-      assert body["activityPub"] == %{"id" => @ap_id}
+      # only the spec's key, not the older draft's `activityPub.id`
+      refute Map.has_key?(body, "activityPub")
       assert log == ""
     end
 
@@ -371,10 +371,7 @@ defmodule Fasp.Media.ClientTest do
       assert {:ok, %{status: "quarantined", id: @id}} = Client.media(peer, @id)
     end
 
-    test "reads rms_fasp's older keys, and logs a warning naming each key and the provider", %{
-      peer: peer,
-      fasp_key: key
-    } do
+    test "reads rms_fasp's answer, with no warning", %{peer: peer, fasp_key: key} do
       respond(key, 200, rms_fasp_media_ok())
 
       log =
@@ -385,9 +382,7 @@ defmodule Fasp.Media.ClientTest do
           assert parsed.original_url == @original_url
         end)
 
-      assert log =~ "activityPub.id"
-      assert log =~ "originalURL"
-      assert log =~ @base
+      assert log == ""
     end
 
     test "reads an integer id as its string, and logs a warning naming the key and the provider", %{
@@ -434,23 +429,21 @@ defmodule Fasp.Media.ClientTest do
       end)
     end
 
-    test "the spec's keys win over the older ones, with no warning", %{peer: peer, fasp_key: key} do
+    test "the older drafts' keys are not read", %{peer: peer, fasp_key: key} do
       respond(
         key,
         200,
-        spec_media(%{
-          "status" => "processing",
+        %{"status" => "processing"}
+        |> spec_media()
+        |> Map.drop(["activitypubId", "originalUrl"])
+        |> Map.merge(%{
           "activityPub" => %{"id" => "https://other.example/1"},
+          "activityPubId" => "https://other.example/1",
           "originalURL" => "https://other.example/1.png"
         })
       )
 
-      log =
-        capture_log(fn ->
-          assert {:ok, %{activitypub_id: @ap_id, original_url: @original_url}} = Client.media(peer, @id)
-        end)
-
-      assert log == ""
+      assert {:ok, %{activitypub_id: nil, original_url: nil, status: :processing}} = Client.media(peer, @id)
     end
 
     test "a 404 is an error", %{peer: peer, fasp_key: key} do
@@ -484,14 +477,14 @@ defmodule Fasp.Media.ClientTest do
               }} = Client.parse_hook(peer, body)
     end
 
-    test "reads rms_fasp's keys (activityPubId, originalURL, an integer id), and logs a warning naming each key and the provider",
+    test "reads rms_fasp's hook (an integer id), and logs a warning naming the key and the provider",
          %{peer: peer} do
       body = %{
         "hook" => "reject",
         "data" => %{
           "id" => 7,
-          "activityPubId" => @ap_id,
-          "originalURL" => @original_url,
+          "activitypubId" => @ap_id,
+          "originalUrl" => @original_url,
           "status" => "rejected",
           "reason" => %{"code" => "private", "message" => "Private object"}
         }
@@ -503,8 +496,7 @@ defmodule Fasp.Media.ClientTest do
                    Client.parse_hook(peer, body)
         end)
 
-      assert log =~ "activityPubId"
-      assert log =~ "originalURL"
+      refute log =~ "older key"
       assert log =~ "integer"
       assert log =~ @base
     end

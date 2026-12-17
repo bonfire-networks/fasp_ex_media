@@ -45,12 +45,7 @@ defmodule Fasp.Media.Client do
   `:ok` means the provider accepted the request, not that it stored anything: it fetches the object, checks it is public and downloads the files afterwards. The outcome comes from `media/2` (`status` `:ok` or `:rejected` with a reason), or from the provider's webhooks. The `url` returned is the one sent, not where the provider serves the file.
   """
   def store(%Peer{} = peer, activitypub_id, urls) when is_binary(activitypub_id) and is_list(urls) do
-    body = %{
-      "activitypubId" => activitypub_id,
-      "urls" => urls,
-      # TODO: remove once rms_fasp reads `activitypubId` as the spec does
-      "activityPub" => %{"id" => activitypub_id}
-    }
+    body = %{"activitypubId" => activitypub_id, "urls" => urls}
 
     case fetch(peer, :post, "/rms/v0/media/batch", body, 202) do
       {:ok, %{"media" => media}} when is_list(media) -> {:ok, Enum.map(media, &parse_stored(peer, &1))}
@@ -90,7 +85,7 @@ defmodule Fasp.Media.Client do
   @doc """
   Reads the JSON body of a webhook the provider sent us (`POST /fasp/rms/v0/hooks/create`, `reject` or `delete`), already decoded, into `{:ok, hook, media}`.
 
-  `hook` is the atom `:create`, `:reject` or `:delete`, read from the body's `"hook"` (not from the path, which rms_fasp gets wrong for `create`); another value is kept as the string sent, as `status` is. `media` is read as `media/2` reads an answer (the same keys, the same warnings for the older ones), with `activityPubId` also read as an older key of `activitypubId`. A `delete` hook's `status` is not one of the media's (`"deleted"` in the spec's example), so it is kept as the string sent.
+  `hook` is the atom `:create`, `:reject` or `:delete`, read from the body's `"hook"` (not from the path, which rms_fasp gets wrong for `create`); another value is kept as the string sent, as `status` is. `media` is read as `media/2` reads an answer (the same keys and warnings). A `delete` hook's `status` is not one of the media's (`"deleted"` in the spec's example), so it is kept as the string sent.
 
   Returns `{:error, :invalid_response}` for a body that is not a map with a `"hook"` string and a `"data"` map. Limits: it does not check that the provider may send the hook, nor that `status` fits the hook.
   """
@@ -152,8 +147,8 @@ defmodule Fasp.Media.Client do
   defp parse_media(peer, body) do
     %{
       id: read_id(peer, body["id"]),
-      activitypub_id: activitypub_id(peer, body),
-      original_url: original_url(peer, body),
+      activitypub_id: body["activitypubId"],
+      original_url: body["originalUrl"],
       status: parse_status(body["status"])
     }
     |> put_present(:reason, parse_reason(body["reason"]))
@@ -164,32 +159,6 @@ defmodule Fasp.Media.Client do
     |> put_present(:extension, body["extension"])
     |> put_present(:representations, parse_media_representations(body["representations"]))
   end
-
-  defp activitypub_id(_peer, %{"activitypubId" => id}), do: id
-
-  # TODO: remove once rms_fasp's hooks match the spec (`activitypubId`)
-  defp activitypub_id(peer, %{"activityPubId" => id}) do
-    warn_older_key(peer, "activityPubId")
-    id
-  end
-
-  # TODO: remove once rms_fasp matches the spec (`activitypubId`)
-  defp activitypub_id(peer, %{"activityPub" => %{"id" => id}}) do
-    warn_older_key(peer, "activityPub.id")
-    id
-  end
-
-  defp activitypub_id(_peer, _body), do: nil
-
-  defp original_url(_peer, %{"originalUrl" => url}), do: url
-
-  # TODO: remove once rms_fasp matches the spec (`originalUrl`)
-  defp original_url(peer, %{"originalURL" => url}) do
-    warn_older_key(peer, "originalURL")
-    url
-  end
-
-  defp original_url(_peer, _body), do: nil
 
   # the spec does not list the values yet: an unknown one is kept as sent
   defp parse_status("enqueued"), do: :enqueued
