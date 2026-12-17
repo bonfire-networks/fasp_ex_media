@@ -6,7 +6,7 @@ defmodule Fasp.Media.Client do
 
   Each function makes one `Fasp.SignedRequest.request/4` call and returns `{:ok, parsed}`, `{:error, {:unexpected_status, status}}`, `{:error, :invalid_response}` when the body does not have the expected shape, or a `Fasp.SignedRequest.request/4` error. The paths are relative to the `base_url` of the peer.
 
-  The reference provider (rms_fasp) still sends some keys of an older draft. They are read too, and a warning naming the key and the provider is logged when one is used.
+  Only the spec's keys are read: an older draft's keys (`activityPub.id`, `activityPubId`, `originalURL`, a representation's `mediaType`) are not. The reference provider (rms_fasp) sends the batch's media `id` as an integer: it is read as its string, with a warning naming the provider.
   """
 
   require Logger
@@ -16,11 +16,11 @@ defmodule Fasp.Media.Client do
   @doc """
   Sends `GET /rms/v0/features`.
 
-  Returns `{:ok, %{content_security_policy_hosts: hosts, content_types: types, representations: representations}}`, where each representation is `%{type: type}` plus `variants: variants` when the provider lists them.
+  Returns `{:ok, %{content_security_policy_hosts: hosts, content_types: types, representations: representations}}`, where each representation is `%{type: type}` plus `variants: variants` when the provider lists them. A representation without a `type` (eg. an older draft's `mediaType`) is left out.
   """
   def features(%Peer{} = peer) do
     with {:ok, %{} = body} <- fetch(peer, :get, "/rms/v0/features", nil, 200) do
-      {:ok, parse_features(peer, body)}
+      {:ok, parse_features(body)}
     end
   end
 
@@ -113,22 +113,15 @@ defmodule Fasp.Media.Client do
     end
   end
 
-  defp parse_features(peer, body) do
+  defp parse_features(body) do
     %{
       content_security_policy_hosts: get_in(body, ["contentSecurityPolicy", "hosts"]) || [],
       content_types: body["contentTypes"] || [],
-      representations: Enum.map(body["representations"] || [], &parse_feature_representation(peer, &1))
+      representations:
+        for(%{"type" => type} = representation <- body["representations"] || [],
+          do: put_present(%{type: type}, :variants, representation["variants"])
+        )
     }
-  end
-
-  defp parse_feature_representation(_peer, %{"type" => type} = representation) do
-    put_present(%{type: type}, :variants, representation["variants"])
-  end
-
-  # TODO: remove once rms_fasp matches the spec (`type`, with the variants of the spec)
-  defp parse_feature_representation(peer, %{"mediaType" => type}) do
-    warn_older_key(peer, "mediaType")
-    %{type: type}
   end
 
   defp parse_stored(peer, %{"url" => url, "id" => id}), do: %{url: url, id: read_id(peer, id)}
@@ -182,8 +175,4 @@ defmodule Fasp.Media.Client do
 
   defp put_present(map, _key, nil), do: map
   defp put_present(map, key, value), do: Map.put(map, key, value)
-
-  defp warn_older_key(peer, key) do
-    Logger.warning("RMS provider #{peer.base_url} sent the older key #{inspect(key)}, which is not in the spec")
-  end
 end

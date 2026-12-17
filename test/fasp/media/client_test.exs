@@ -74,8 +74,17 @@ defmodule Fasp.Media.ClientTest do
     })
   end
 
-  # the JSON of rms_fasp at 0479a3f, copied from app/controllers/fasp/rms/v0/
+  # the JSON of rms_fasp at f1d102e, copied from app/controllers/fasp/rms/v0/features_controller.rb
   defp rms_fasp_features do
+    %{
+      "contentSecurityPolicy" => %{"hosts" => ["https://fasp.example"]},
+      "contentTypes" => ["image/gif", "image/jpeg", "image/jxl", "image/png", "image/webp"],
+      "representations" => [%{"type" => "image"}]
+    }
+  end
+
+  # the JSON of rms_fasp at 0479a3f (an older draft's `mediaType`), copied from app/controllers/fasp/rms/v0/
+  defp older_rms_fasp_features do
     %{
       "contentSecurityPolicy" => %{"hosts" => ["https://fasp.example", "https://fasp-example.com"]},
       "contentTypes" => ["image/png", "image/webp", "image/jpeg", "image/gifv"],
@@ -137,22 +146,35 @@ defmodule Fasp.Media.ClientTest do
       refute log =~ "older"
     end
 
-    test "reads rms_fasp's older representation and logs a warning naming the key and the provider", %{
-      peer: peer,
-      fasp_key: key
-    } do
+    test "reads rms_fasp's answer, with no warning", %{peer: peer, fasp_key: key} do
       respond(key, 200, rms_fasp_features())
 
       log =
         capture_log(fn ->
           assert {:ok, features} = Client.features(peer)
           assert features.representations == [%{type: "image"}]
+          assert "image/jxl" in features.content_types
+          assert features.content_security_policy_hosts == ["https://fasp.example"]
+        end)
+
+      assert log == ""
+    end
+
+    test "a representation with the older draft's `mediaType` and no `type` is not read", %{
+      peer: peer,
+      fasp_key: key
+    } do
+      respond(key, 200, older_rms_fasp_features())
+
+      log =
+        capture_log(fn ->
+          assert {:ok, features} = Client.features(peer)
+          assert features.representations == []
           assert features.content_types == @features.content_types
           assert features.content_security_policy_hosts == @features.content_security_policy_hosts
         end)
 
-      assert log =~ "mediaType"
-      assert log =~ @base
+      refute log =~ "older key"
     end
 
     test "an unexpected status is an error", %{peer: peer, fasp_key: key} do
